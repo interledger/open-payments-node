@@ -81,6 +81,18 @@ In order to create the client, three properties need to be provided: `keyId`, th
 | `privateKey`       | The private EdDSA-Ed25519 key (or the relative or absolute path to the key) bound to the wallet address, and used to sign the authenticated requests with. As mentioned above, a public JWK document signed with this key MUST be available at the `{walletAddressUrl}/jwks.json` url.                                                                                                                |
 | `keyId`            | The key identifier of the given private key and the corresponding public JWK document.                                                                                                                                                                                                                                                                                                                |
 
+To sign each request with more than one key (for example while the wallet address publishes keys of different types), pass `signingKeys` instead of `privateKey` and `keyId`. Each request then carries one signature per key:
+
+```ts
+const client = await createAuthenticatedClient({
+  walletAddressUrl: WALLET_ADDRESS,
+  signingKeys: [
+    { keyId: KEY_ID_1, privateKey: PRIVATE_KEY_1 },
+    { keyId: KEY_ID_2, privateKey: PRIVATE_KEY_2 }
+  ]
+})
+```
+
 > **Note**
 >
 > To simplify EdDSA-Ed25519 key provisioning and JWK generation, you can use methods from the [`@interledger/http-signature-utils`](https://github.com/interledger/open-payments/tree/main/packages/http-signature-utils) package.

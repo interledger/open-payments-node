@@ -238,8 +238,14 @@ interface CreateHttpClientArgs {
   requestSigningArgs?: AuthenticatedHttpClientArgs
 }
 
+interface SigningKey {
+  privateKey: KeyObject | CryptoKey
+  keyId: string
+}
+
 type AuthenticatedHttpClientArgs =
-  | { privateKey: KeyObject | CryptoKey; keyId: string }
+  | SigningKey
+  | { signingKeys: SigningKey[] }
   | { authenticatedRequestInterceptor: InterceptorFn }
 
 export type HttpClient = KyInstance
@@ -317,11 +323,10 @@ export const createHttpClient = async (
         return request
       }
     } else {
+      const signingArgs = requestSigningArgs
       requestInterceptor = (request) => {
-        const { privateKey, keyId } = requestSigningArgs
-
         if (requestShouldBeAuthorized(request)) {
-          return signRequest(request, { privateKey, keyId })
+          return signRequest(request, signingArgs)
         }
 
         return request
@@ -348,11 +353,16 @@ export const signRequest = async (
   args: {
     privateKey?: KeyObject | CryptoKey
     keyId?: string
+    signingKeys?: SigningKey[]
   }
 ): Promise<Request> => {
-  const { privateKey, keyId } = args
+  const signingKeys =
+    args.signingKeys ??
+    (args.privateKey && args.keyId
+      ? [{ privateKey: args.privateKey, keyId: args.keyId }]
+      : [])
 
-  if (!privateKey || !keyId) {
+  if (signingKeys.length === 0) {
     return request
   }
 
@@ -365,8 +375,7 @@ export const signRequest = async (
       headers: Object.fromEntries(request.headers.entries()),
       body: requestBody ? JSON.stringify(requestBody) : undefined
     },
-    privateKey,
-    keyId
+    signingKeys
   })
 
   if (requestBody) {

@@ -1,4 +1,7 @@
-import { loadKey } from '@interledger/http-signature-utils'
+import {
+  getAlgorithmForPrivateKey,
+  loadKey
+} from '@interledger/http-signature-utils'
 import fs from 'fs'
 import { OpenAPI } from '@interledger/openapi'
 import path from 'path'
@@ -98,6 +101,17 @@ const parseKey = (
   deps: { logger: Logger },
   privateKey: KeyLike | CryptoKey
 ): KeyObject | CryptoKey => {
+  const key = loadPrivateKey(deps, privateKey)
+  if (!getAlgorithmForPrivateKey(key)) {
+    throw new Error('Key is not a supported signing key')
+  }
+  return key
+}
+
+const loadPrivateKey = (
+  deps: { logger: Logger },
+  privateKey: KeyLike | CryptoKey
+): KeyObject | CryptoKey => {
   if (privateKey instanceof CryptoKey) {
     deps.logger.debug('Loading key from CryptoKey')
     return privateKey
@@ -192,9 +206,19 @@ const createAuthenticatedClientDeps = async ({
       }
     })
   } else {
-    let privateKey: KeyObject | CryptoKey
+    const keyConfigs =
+      'signingKeys' in args
+        ? args.signingKeys
+        : [{ privateKey: args.privateKey, keyId: args.keyId }]
+    let signingKeys: { privateKey: KeyObject | CryptoKey; keyId: string }[]
     try {
-      privateKey = parseKey({ logger }, args.privateKey)
+      if (keyConfigs.length === 0) {
+        throw new Error('At least one signing key is required')
+      }
+      signingKeys = keyConfigs.map(({ privateKey, keyId }) => ({
+        privateKey: parseKey({ logger }, privateKey),
+        keyId
+      }))
     } catch (error) {
       const errorMessage =
         'Could not load private key when creating authenticated client'
@@ -212,10 +236,7 @@ const createAuthenticatedClientDeps = async ({
       logger,
       requestTimeoutMs:
         args.requestTimeoutMs ?? config.DEFAULT_REQUEST_TIMEOUT_MS,
-      requestSigningArgs: {
-        privateKey,
-        keyId: args.keyId
-      }
+      requestSigningArgs: { signingKeys }
     })
   }
 
@@ -268,7 +289,7 @@ export const createUnauthenticatedClient = async (
 
   baseDeps.logger.debug(
     {
-      validateResponses: !!args.validateResponses,
+      validateResponses: args.validateResponses ?? true,
       useHttp: baseDeps.useHttp,
       requestTimeoutMs:
         args.requestTimeoutMs ?? config.DEFAULT_REQUEST_TIMEOUT_MS
@@ -294,10 +315,19 @@ interface BaseAuthenticatedClientArgs extends CreateUnauthenticatedClientArgs {
 }
 
 interface PrivateKeyConfig {
-  /** The private EdDSA-Ed25519 key (or the relative or absolute path to the key) with which requests will be signed */
+  /** The private key (or the relative or absolute path to the key) with which requests will be signed, of a supported signature algorithm such as EdDSA-Ed25519 */
   privateKey: string | KeyLike | CryptoKey
   /** The key identifier referring to the private key */
   keyId: string
+}
+
+interface SigningKeysConfig {
+  /**
+   * Keys with which requests will be signed. Each request carries one signature per key, in order.
+   * Use this to sign with more than one key, for example while a wallet address publishes keys of
+   * different types.
+   */
+  signingKeys: PrivateKeyConfig[]
 }
 
 interface InterceptorConfig {
@@ -306,7 +336,7 @@ interface InterceptorConfig {
 }
 
 export type CreateAuthenticatedClientArgs = BaseAuthenticatedClientArgs &
-  PrivateKeyConfig
+  (PrivateKeyConfig | SigningKeysConfig)
 
 export type CreateAuthenticatedClientWithReqInterceptorArgs =
   BaseAuthenticatedClientArgs & InterceptorConfig
@@ -346,13 +376,22 @@ export async function createAuthenticatedClient(
 ): Promise<AuthenticatedClient> {
   if (
     'authenticatedRequestInterceptor' in args &&
-    ('privateKey' in args || 'keyId' in args)
+    ('privateKey' in args || 'keyId' in args || 'signingKeys' in args)
   ) {
     throw new OpenPaymentsClientError(
       'Invalid arguments when creating authenticated client.',
       {
         description:
           'Both `authenticatedRequestInterceptor` and `privateKey`/`keyId` were provided. Please use only one of these options.'
+      }
+    )
+  }
+  if ('signingKeys' in args && ('privateKey' in args || 'keyId' in args)) {
+    throw new OpenPaymentsClientError(
+      'Invalid arguments when creating authenticated client.',
+      {
+        description:
+          'Both `signingKeys` and `privateKey`/`keyId` were provided. Please use only one of these options.'
       }
     )
   }
@@ -367,7 +406,10 @@ export async function createAuthenticatedClient(
     {
       walletAddressUrl: args.walletAddressUrl,
       ...('keyId' in args ? { keyId: args.keyId } : {}),
-      validateResponses: !!args.validateResponses,
+      ...('signingKeys' in args
+        ? { keyIds: args.signingKeys.map(({ keyId }) => keyId) }
+        : {}),
+      validateResponses: args.validateResponses ?? true,
       useHttp: baseDeps.useHttp,
       requestTimeoutMs:
         args.requestTimeoutMs ?? config.DEFAULT_REQUEST_TIMEOUT_MS

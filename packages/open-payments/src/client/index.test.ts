@@ -116,6 +116,56 @@ describe('Client', (): void => {
       }
     })
 
+    test('creates the client with several signing keys', async (): Promise<void> => {
+      await expect(
+        createAuthenticatedClient({
+          logger: silentLogger,
+          walletAddressUrl: 'http://localhost:1000/.well-known/pay',
+          signingKeys: [
+            {
+              keyId: 'keyid-1',
+              privateKey: generateKeyPairSync('ed25519').privateKey
+            },
+            {
+              keyId: 'keyid-2',
+              privateKey: generateKeyPairSync('ed25519').privateKey
+            }
+          ]
+        })
+      ).resolves.toBeDefined()
+    })
+
+    test('throws error if the private key type is not supported', async (): Promise<void> => {
+      expect.assertions(2)
+      try {
+        await createAuthenticatedClient({
+          logger: silentLogger,
+          keyId: 'keyid-1',
+          walletAddressUrl: 'http://localhost:1000/.well-known/pay',
+          privateKey: generateKeyPairSync('ed448').privateKey
+        })
+      } catch (error) {
+        assert.ok(error instanceof OpenPaymentsClientError)
+        expect(error.message).toBe(
+          'Could not load private key when creating authenticated client'
+        )
+        expect(error.description).toBe('Key is not a supported signing key')
+      }
+    })
+
+    test('throws error if both signingKeys and privateKey are provided', async (): Promise<void> => {
+      const privateKey = generateKeyPairSync('ed25519').privateKey
+      await expect(
+        createAuthenticatedClient({
+          logger: silentLogger,
+          walletAddressUrl: 'http://localhost:1000/.well-known/pay',
+          keyId: 'keyid-1',
+          privateKey,
+          signingKeys: [{ keyId: 'keyid-2', privateKey }]
+        } as unknown as Parameters<typeof createAuthenticatedClient>[0])
+      ).rejects.toThrow('Invalid arguments when creating authenticated client.')
+    })
+
     test('throws error if could not load private key', async (): Promise<void> => {
       expect.assertions(2)
       try {
