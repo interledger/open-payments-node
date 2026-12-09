@@ -215,6 +215,11 @@ describe('OpenAPI Validator', (): void => {
     })
 
     test('returns 500 with additional properties', async (): Promise<void> => {
+      expect.assertions(3)
+      const validateOutgoingPaymentListMiddleware = createValidatorMiddleware(
+        openApi,
+        { path: '/outgoing-payments', method: HttpMethod.GET }
+      )
       const ctx = createContext(
         {
           headers: { Accept: 'application/json' }
@@ -229,10 +234,12 @@ describe('OpenAPI Validator', (): void => {
           pagination: { hasNextPage: false, hasPreviousPage: false },
           result: [
             {
-              id: crypto.randomUUID(),
+              id: `https://openpayments.dev/outgoing-payments/${crypto.randomUUID()}`,
               walletAddress: WALLET_ADDRESS,
-              completed: false,
-              receivedAmount: { value: '0', assetCode: 'USD', assetScale: 2 },
+              receiver: `https://openpayments.dev/incoming-payments/${crypto.randomUUID()}`,
+              receiveAmount: { value: '1', assetCode: 'USD', assetScale: 2 },
+              debitAmount: { value: '1', assetCode: 'USD', assetScale: 2 },
+              sentAmount: { value: '0', assetCode: 'USD', assetScale: 2 },
               createdAt: '2022-03-12T23:20:50.52Z',
               additionalProp: 'disallowed'
             }
@@ -241,7 +248,7 @@ describe('OpenAPI Validator', (): void => {
       })
 
       try {
-        await validateListMiddleware(ctx, next)
+        await validateOutgoingPaymentListMiddleware(ctx, next)
       } catch (err) {
         assert.ok(err instanceof OpenAPIValidatorMiddlewareError)
         expect(err.message).toBe(
