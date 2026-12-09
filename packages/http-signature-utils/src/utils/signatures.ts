@@ -1,10 +1,6 @@
 import { type KeyLike } from 'crypto'
-import {
-  httpbis,
-  createSigner,
-  Request,
-  SigningKey
-} from 'http-message-signatures'
+import { httpbis, Request, SigningKey } from 'http-message-signatures'
+import { getAlgorithmForPrivateKey, toPrivateKey } from './algorithms'
 
 export interface RequestLike extends Request {
   body?: string
@@ -16,22 +12,23 @@ export interface SignOptions {
   keyId: string
 }
 
-const createWebCryptoSigner = (
-  privateKey: CryptoKey,
+const createSigningKey = (
+  key: KeyLike | CryptoKey,
   keyId: string
-): SigningKey => ({
-  id: keyId,
-  alg: 'ed25519',
-  sign: async (data: Buffer) => {
-    const signature = await crypto.subtle.sign(
-      { name: 'Ed25519' },
-      privateKey,
-      new Uint8Array(data)
-    )
-    // http-message-signatures requires a Buffer here
-    return Buffer.from(signature)
+): SigningKey => {
+  const privateKey = toPrivateKey(key)
+  const algorithm = getAlgorithmForPrivateKey(privateKey)
+  if (!algorithm) {
+    throw new Error('Private key is not a supported signing key')
   }
-})
+  return {
+    id: keyId,
+    alg: algorithm.name,
+    // http-message-signatures requires a Buffer here
+    sign: async (data: Buffer) =>
+      Buffer.from(await algorithm.sign(privateKey, data))
+  }
+}
 
 export interface SignatureHeaders {
   Signature: string
@@ -51,10 +48,7 @@ export const createSignatureHeaders = async ({
     components.push('content-digest', 'content-length', 'content-type')
   }
 
-  const signingKey =
-    privateKey instanceof CryptoKey
-      ? createWebCryptoSigner(privateKey, keyId)
-      : createSigner(privateKey, 'ed25519', keyId)
+  const signingKey = createSigningKey(privateKey, keyId)
 
   const { headers } = await httpbis.signMessage(
     {
