@@ -29,6 +29,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The unique reference ID of the grant request continuation. */
                 id: string;
             };
             cookie?: never;
@@ -55,6 +56,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The unique reference of the access token to be managed. */
                 id: string;
             };
             cookie?: never;
@@ -80,6 +82,14 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        "grant-request": components["schemas"]["grant-request-with-access-token"] | components["schemas"]["grant-request-with-subject"];
+        "continuation-request": {
+            /**
+             * @description The interaction reference generated for this
+             *     interaction by the AS.
+             */
+            interact_ref?: string;
+        };
         /** amount */
         amount: {
             /**
@@ -141,6 +151,7 @@ export interface components {
              */
             identifier: string;
             limits?: components["schemas"]["limits-outgoing"];
+            cardAuthorization?: components["schemas"]["card-authorization"];
         };
         /** access-quote */
         "access-quote": {
@@ -184,17 +195,11 @@ export interface components {
          *     When using the `jwk` property (directed identity approach):
          *     The client instance provides its public key directly in the request, eliminating the need for the AS to fetch it from a wallet address. This approach enhances privacy by not requiring the client to expose a persistent wallet address identifier. The `jwk` property can only be used for non-interactive grant requests (i.e.: incoming payments).
          *
-         *     If sending a grant initiation request that requires RO interaction, the wallet address MUST serve necessary client display information.
+         *     Both object forms can include an optional `display` object with information about the client instance (`name`, `uri`, `logo_uri`). When `display` is present, the AS uses it when interacting with the RO. When it is absent, the AS uses the display information served by the client's wallet address. As in GNAP, `display` is supplied by the client and is not verified by the AS.
+         *
+         *     If sending a grant initiation request that requires RO interaction without `display`, the wallet address MUST serve necessary client display information.
          */
-        client: string | {
-            /**
-             * Format: uri
-             * @description Wallet address of the client instance that is making this request.
-             */
-            walletAddress: string;
-        } | {
-            jwk: components["schemas"]["json-web-key"];
-        };
+        client: components["schemas"]["client-wallet-address"] | components["schemas"]["client-directed-identity"] | components["schemas"]["client-wallet-address-string"];
         /**
          * continue
          * @description If the AS determines that the request can be continued with additional requests, it responds with the continue field.
@@ -257,20 +262,109 @@ export interface components {
          * limits-outgoing
          * @description Open Payments specific property that defines the limits under which outgoing payments can be created.
          */
-        "limits-outgoing": {
+        "limits-outgoing": components["schemas"]["limits-outgoing-no-amount"] | components["schemas"]["limits-outgoing-debit-amount"] | components["schemas"]["limits-outgoing-receive-amount"];
+        /** with Access Token */
+        "grant-request-with-access-token": {
+            client: components["schemas"]["client"];
+            interact?: components["schemas"]["interact-request"];
+            access_token: {
+                access: components["schemas"]["access"];
+            };
+            subject?: components["schemas"]["subject"];
+        };
+        /** with Subject */
+        "grant-request-with-subject": {
+            client: components["schemas"]["client"];
+            interact: components["schemas"]["interact-request"];
+            access_token?: {
+                access: components["schemas"]["access"];
+            };
+            subject: components["schemas"]["subject"];
+        };
+        /** Wallet address object */
+        "client-wallet-address": {
+            /**
+             * Format: uri
+             * @description Wallet address of the client instance that is making this request.
+             */
+            walletAddress: string;
+            display?: components["schemas"]["client-display"];
+        };
+        /** Directed identity (JWK) */
+        "client-directed-identity": {
+            jwk: components["schemas"]["json-web-key"];
+            display?: components["schemas"]["client-display"];
+        };
+        /**
+         * Client display information
+         * @description Information about the client instance that the AS shows to the RO during interaction ([RFC 9635 §2.3.2](https://www.rfc-editor.org/rfc/rfc9635#section-2.3.2)). It is supplied by the client and is not verified by the AS.
+         */
+        "client-display": {
+            /** @description Display name of the client instance. */
+            name?: string;
+            /**
+             * Format: uri
+             * @description URI of the homepage of the client instance.
+             */
+            uri?: string;
+            /**
+             * Format: uri
+             * @description Absolute URI of an image that represents the client software. The image can be passed by value with a `data:` URI that references an image media type.
+             */
+            logo_uri?: string;
+        };
+        /**
+         * Wallet address string (deprecated)
+         * Format: uri
+         * @deprecated
+         * @description DEPRECATED: This string format of the client wallet address is maintained only for backwards compatibility. Migrate to the object form with `jwk` or `walletAddress`.
+         */
+        "client-wallet-address-string": string;
+        /** No amount limit */
+        "limits-outgoing-no-amount": {
             receiver?: components["schemas"]["receiver"];
             interval?: components["schemas"]["interval"];
-        } | {
+        };
+        /** Debit amount limit */
+        "limits-outgoing-debit-amount": {
             receiver?: components["schemas"]["receiver"];
             interval?: components["schemas"]["interval"];
             /** @description All amounts are maxima, i.e. multiple payments can be created under a grant as long as the total amounts of these payments do not exceed the maximum amount per interval as specified in the grant. */
             debitAmount: components["schemas"]["amount"];
-        } | {
+        };
+        /** Receive amount limit */
+        "limits-outgoing-receive-amount": {
             receiver?: components["schemas"]["receiver"];
             interval?: components["schemas"]["interval"];
             /** @description All amounts are maxima, i.e. multiple payments can be created under a grant as long as the total amounts of these payments do not exceed the maximum amount per interval as specified in the grant. */
             receiveAmount: components["schemas"]["amount"];
         };
+        /**
+         * pin-working-key
+         * @description The PIN Working Key (PWK) used to encrypt the PIN block.
+         */
+        "pin-working-key": {
+            /** @description The encrypted key material. */
+            key: string;
+            /** @description Key Check Value of the key. */
+            kvc: string;
+            /** @description Initialization vector. */
+            iv: string;
+        };
+        /**
+         * card-authorization
+         * @description Card (EMV) authorization data on an outgoing-payment access; its presence marks a card authorization — the credentials in a grant request, the result in a grant response.
+         */
+        "card-authorization": {
+            /** @description Card data on a request, the authorization result on a response, as EMV TLV. */
+            tlvData: string;
+            /** @description The PIN block, encrypted under the PIN Working Key (PWK). Omitted when no PIN was captured. */
+            pinBlock?: string;
+            pwk?: components["schemas"]["pin-working-key"];
+            /** @description Client-generated identifier for the request; replaying it MUST return the same value as the one given in the original grant request. */
+            requestId: string;
+        };
+        /** Invalid client */
         "error-invalid-client": {
             error?: {
                 description?: string;
@@ -278,6 +372,7 @@ export interface components {
                 code?: "invalid_client";
             };
         };
+        /** Invalid request */
         "error-invalid-request": {
             error?: {
                 description?: string;
@@ -285,6 +380,7 @@ export interface components {
                 code?: "invalid_request";
             };
         };
+        /** Request denied */
         "error-request-denied": {
             error?: {
                 description?: string;
@@ -292,6 +388,7 @@ export interface components {
                 code?: "request_denied";
             };
         };
+        /** Too fast */
         "error-too-fast": {
             error?: {
                 description?: string;
@@ -299,6 +396,7 @@ export interface components {
                 code?: "too_fast";
             };
         };
+        /** Invalid continuation */
         "error-invalid-continuation": {
             error?: {
                 description?: string;
@@ -306,6 +404,7 @@ export interface components {
                 code?: "invalid_continuation";
             };
         };
+        /** Invalid rotation */
         "error-invalid-rotation": {
             error?: {
                 description?: string;
@@ -330,8 +429,12 @@ export interface components {
             }[];
         };
         /**
-         * Ed25519 Public Key
-         * @description A JWK representation of an Ed25519 Public Key
+         * JSON Web Key
+         * @description A public JSON Web Key ([RFC 7517](https://www.rfc-editor.org/rfc/rfc7517)) used to verify request signatures.
+         *
+         *     The key type (`kty`) and algorithm (`alg`) identify how signatures made with the key are verified. The members that carry the public key depend on the key type, for example `crv` and `x` for an Ed25519 key (`kty` `OKP`, [RFC 8037](https://www.rfc-editor.org/rfc/rfc8037)).
+         *
+         *     A JWK in this context MUST NOT contain private key members.
          * @example {
          *       "kid": "key-1",
          *       "alg": "EdDSA",
@@ -342,23 +445,23 @@ export interface components {
          *     }
          */
         "json-web-key": {
+            /** @description A unique identifier for the key. Signatures reference it in their `keyid` parameter. */
             kid: string;
+            /** @description The algorithm the key is used with, as registered in the IANA "JSON Web Signature and Encryption Algorithms" registry (for example `EdDSA`). */
+            alg: string;
             /**
-             * @description The cryptographic algorithm family used with the key. The only allowed value is `EdDSA`.
+             * @description The intended use of the key. The only allowed value is `sig` (signature).
              * @enum {string}
              */
-            alg: "EdDSA";
-            /** @enum {string} */
             use?: "sig";
-            /** @enum {string} */
-            kty: "OKP";
-            /**
-             * @description The cryptographic curve used with the key. This parameter identifies the elliptic curve (for EC keys) or the Edwards curve (for OKP keys). The only allowed value is `Ed25519`.
-             * @enum {string}
-             */
-            crv: "Ed25519";
-            /** @description The base64 url-encoded public key. */
-            x: string;
+            /** @description The key type, as registered in the IANA "JSON Web Key Types" registry (for example `OKP`). */
+            kty: string;
+            /** @description The curve used with the key, for key types that have one (for example `Ed25519` for `OKP` keys). */
+            crv?: string;
+            /** @description The base64url-encoded public key, for key types that use the `x` member (for example `OKP`). */
+            x?: string;
+        } & {
+            [key: string]: unknown;
         };
     };
     responses: never;
@@ -378,21 +481,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    client: components["schemas"]["client"];
-                    interact?: components["schemas"]["interact-request"];
-                    access_token: {
-                        access: components["schemas"]["access"];
-                    };
-                    subject?: components["schemas"]["subject"];
-                } | {
-                    client: components["schemas"]["client"];
-                    interact: components["schemas"]["interact-request"];
-                    access_token?: {
-                        access: components["schemas"]["access"];
-                    };
-                    subject: components["schemas"]["subject"];
-                };
+                "application/json": components["schemas"]["grant-request"];
             };
         };
         responses: {
@@ -445,19 +534,14 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The unique reference ID of the grant request continuation. */
                 id: string;
             };
             cookie?: never;
         };
         requestBody?: {
             content: {
-                "application/json": {
-                    /**
-                     * @description The interaction reference generated for this
-                     *     interaction by the AS.
-                     */
-                    interact_ref?: string;
-                };
+                "application/json": components["schemas"]["continuation-request"];
             };
         };
         responses: {
@@ -508,6 +592,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The unique reference ID of the grant request continuation. */
                 id: string;
             };
             cookie?: never;
@@ -546,6 +631,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The unique reference of the access token to be managed. */
                 id: string;
             };
             cookie?: never;
@@ -606,6 +692,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The unique reference of the access token to be managed. */
                 id: string;
             };
             cookie?: never;

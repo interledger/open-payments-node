@@ -6,7 +6,9 @@ import { get } from './requests'
 export interface WalletAddressRoutes {
   get(args: UnauthenticatedResourceRequestArgs): Promise<WalletAddress>
   getKeys(args: UnauthenticatedResourceRequestArgs): Promise<JWKS>
-  // TODO: Define schema for DID Document
+  /**
+   * @deprecated `/did.json` is no longer part of the Open Payments specification. The response is not validated.
+   */
   getDIDDocument(args: UnauthenticatedResourceRequestArgs): Promise<DIDDocument>
 }
 
@@ -17,7 +19,6 @@ export const createWalletAddressRoutes = (
 
   let getWalletAddressValidator: ResponseValidator<WalletAddress>
   let getWalletAddressKeysValidator: ResponseValidator<JWKS>
-  let getDidDocumentValidator: ResponseValidator<DIDDocument>
 
   if (openApi) {
     getWalletAddressValidator = openApi.createResponseValidator({
@@ -27,11 +28,6 @@ export const createWalletAddressRoutes = (
 
     getWalletAddressKeysValidator = openApi.createResponseValidator({
       path: getWAPath('/jwks.json'),
-      method: HttpMethod.GET
-    })
-
-    getDidDocumentValidator = openApi.createResponseValidator({
-      path: getWAPath('/did.json'),
       method: HttpMethod.GET
     })
   }
@@ -53,7 +49,7 @@ export const createWalletAddressRoutes = (
         {
           url: `${args.url}/did.json`
         },
-        getDidDocumentValidator
+        undefined
       )
   }
 }

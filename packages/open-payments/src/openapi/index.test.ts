@@ -41,7 +41,7 @@ describe('OpenAPI', (): void => {
 
       expect(openApi).toBeDefined()
       expect(Object.keys(openApi.paths)).toEqual(
-        expect.arrayContaining(['/', '/jwks.json', '/did.json'])
+        expect.arrayContaining(['/', '/jwks.json'])
       )
     })
   })

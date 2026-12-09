@@ -101,19 +101,11 @@ describe('wallet-address', (): void => {
     describe('getDIDDocument', (): void => {
       test.each`
         validateResponses | description
-        ${true}           | ${'with response validation'}
+        ${true}           | ${'with response validation enabled'}
         ${false}          | ${'without response validation'}
       `(
-        'calls get method $description',
+        'calls get method without a validator $description',
         async ({ validateResponses }): Promise<void> => {
-          const mockResponseValidator = ({ path, method }) =>
-            path === '/did.json' && method === HttpMethod.GET
-
-          jest
-            .spyOn(openApi, 'createResponseValidator')
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            .mockImplementation(mockResponseValidator as any)
-
           const getSpy = jest
             .spyOn(requestors, 'get')
             .mockResolvedValueOnce([mockDIDDocument()])
@@ -126,7 +118,7 @@ describe('wallet-address', (): void => {
           expect(getSpy).toHaveBeenCalledWith(
             deps,
             { url: `${walletAddress.id}/did.json` },
-            validateResponses ? true : undefined
+            undefined
           )
         }
       )
