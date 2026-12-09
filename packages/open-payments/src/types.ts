@@ -19,14 +19,18 @@ export const getWAPath = <P extends keyof WAPaths>(path: P): string =>
 export type WalletAddress = WAComponents['schemas']['wallet-address']
 export type JWK = WAComponents['schemas']['json-web-key']
 export type JWKS = WAComponents['schemas']['json-web-key-set']
-export type DIDDocument = WAComponents['schemas']['did-document']
+/**
+ * @deprecated `/did.json` is no longer part of the Open Payments specification (removed in v1.4.0),
+ * so DID documents are not validated against a schema.
+ */
+export type DIDDocument = { [key: string]: unknown }
 
 export const getRSPath = <P extends keyof RSPaths>(path: P): string =>
   path as string
 
 export type IncomingPayment = RSComponents['schemas']['incoming-payment']
 export type PublicIncomingPayment =
-  RSComponents['schemas']['public-incoming-payment']
+  RSComponents['schemas']['incoming-payment-without-access-token']
 
 export type IlpPaymentMethod = RSComponents['schemas']['ilp-payment-method']
 type PaymentMethods = IlpPaymentMethod

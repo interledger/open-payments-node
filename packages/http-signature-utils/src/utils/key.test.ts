@@ -126,7 +126,7 @@ describe('Key methods', (): void => {
       )
     })
 
-    test('throws if wrong curve', async (): Promise<void> => {
+    test('throws if the key type is not supported', async (): Promise<void> => {
       const keypair = crypto.generateKeyPairSync('ed448')
       const keyfile = `${TMP_DIR}/test-private-key.pem`
       fs.mkdirSync(TMP_DIR)
@@ -136,7 +136,7 @@ describe('Key methods', (): void => {
       )
       assert.ok(fs.existsSync(keyfile))
       expect(() => loadKey(keyfile)).toThrow(
-        'Private key did not have Ed25519 curve'
+        'Private key is not a supported signing key'
       )
     })
   })

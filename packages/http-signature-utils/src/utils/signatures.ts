@@ -1,48 +1,61 @@
 import { type KeyLike } from 'crypto'
-import {
-  httpbis,
-  createSigner,
-  Request,
-  SigningKey
-} from 'http-message-signatures'
+import { httpbis, Request, SigningKey } from 'http-message-signatures'
+import { getAlgorithmForPrivateKey, toPrivateKey } from './algorithms'
 
 export interface RequestLike extends Request {
   body?: string
 }
 
-export interface SignOptions {
-  request: RequestLike
+export interface RequestSigningKey {
   privateKey: KeyLike | CryptoKey
   keyId: string
 }
 
-const createWebCryptoSigner = (
-  privateKey: CryptoKey,
+/**
+ * Sign with one key (`privateKey` and `keyId`), or with several (`signingKeys`).
+ * With several keys, the request carries one signature per key, labelled `sig1`, `sig2`, ... in order.
+ */
+export type SignOptions = { request: RequestLike } & (
+  RequestSigningKey | { signingKeys: RequestSigningKey[] }
+)
+
+export const getSigningKeys = (options: SignOptions): RequestSigningKey[] =>
+  'signingKeys' in options
+    ? options.signingKeys
+    : [{ privateKey: options.privateKey, keyId: options.keyId }]
+
+const createSigningKey = (
+  key: KeyLike | CryptoKey,
   keyId: string
-): SigningKey => ({
-  id: keyId,
-  alg: 'ed25519',
-  sign: async (data: Buffer) => {
-    const signature = await crypto.subtle.sign(
-      { name: 'Ed25519' },
-      privateKey,
-      new Uint8Array(data)
-    )
-    // http-message-signatures requires a Buffer here
-    return Buffer.from(signature)
+): SigningKey => {
+  const privateKey = toPrivateKey(key)
+  const algorithm = getAlgorithmForPrivateKey(privateKey)
+  if (!algorithm) {
+    throw new Error('Private key is not a supported signing key')
   }
-})
+  return {
+    id: keyId,
+    alg: algorithm.name,
+    // http-message-signatures requires a Buffer here
+    sign: async (data: Buffer) =>
+      Buffer.from(await algorithm.sign(privateKey, data))
+  }
+}
 
 export interface SignatureHeaders {
   Signature: string
   'Signature-Input': string
 }
 
-export const createSignatureHeaders = async ({
-  request,
-  privateKey,
-  keyId
-}: SignOptions): Promise<SignatureHeaders> => {
+export const createSignatureHeaders = async (
+  options: SignOptions
+): Promise<SignatureHeaders> => {
+  const { request } = options
+  const signingKeys = getSigningKeys(options)
+  if (signingKeys.length === 0) {
+    throw new Error('At least one signing key is required')
+  }
+
   const components = ['@method', '@target-uri']
   if (request.headers['Authorization'] || request.headers['authorization']) {
     components.push('authorization')
@@ -51,27 +64,28 @@ export const createSignatureHeaders = async ({
     components.push('content-digest', 'content-length', 'content-type')
   }
 
-  const signingKey =
-    privateKey instanceof CryptoKey
-      ? createWebCryptoSigner(privateKey, keyId)
-      : createSigner(privateKey, 'ed25519', keyId)
-
-  const { headers } = await httpbis.signMessage(
-    {
-      key: signingKey,
-      name: 'sig1',
-      params: ['keyid', 'created'],
-      fields: components
-    },
-    {
-      method: request.method,
-      url: request.url,
-      headers: request.headers
-    }
-  )
+  const signatures: string[] = []
+  const signatureInputs: string[] = []
+  for (const [index, { privateKey, keyId }] of signingKeys.entries()) {
+    const { headers } = await httpbis.signMessage(
+      {
+        key: createSigningKey(privateKey, keyId),
+        name: `sig${index + 1}`,
+        params: ['keyid', 'created'],
+        fields: components
+      },
+      {
+        method: request.method,
+        url: request.url,
+        headers: request.headers
+      }
+    )
+    signatures.push(headers['Signature'] as string)
+    signatureInputs.push(headers['Signature-Input'] as string)
+  }
 
   return {
-    Signature: headers['Signature'] as string,
-    'Signature-Input': headers['Signature-Input'] as string
+    Signature: signatures.join(', '),
+    'Signature-Input': signatureInputs.join(', ')
   }
 }

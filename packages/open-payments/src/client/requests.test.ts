@@ -827,6 +827,28 @@ describe('requests', (): void => {
       expect(signedRequest.headers.get('Content-Length')).toBeNull()
     })
 
+    test('sets one signature per signing key', async () => {
+      const request = new Request('https://localhost:1000/', {
+        method: 'POST'
+      })
+      const signedRequest = await signRequest(request, {
+        signingKeys: [
+          { privateKey, keyId: 'key-1' },
+          {
+            privateKey: generateKeyPairSync('ed25519').privateKey,
+            keyId: 'key-2'
+          }
+        ]
+      })
+
+      expect(signedRequest.headers.get('Signature')).toMatch(
+        /^sig1=:[^:]+:, sig2=:[^:]+:$/
+      )
+      expect(signedRequest.headers.get('Signature-Input')).toMatch(
+        /^sig1=\(.*\);keyid="key-1";created=\d+, sig2=\(.*\);keyid="key-2";created=\d+$/
+      )
+    })
+
     test('sets signature headers with request body', async () => {
       const body = {
         foo: 'bar'

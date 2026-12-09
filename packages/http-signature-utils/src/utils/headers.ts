@@ -1,4 +1,5 @@
 import { createContentDigestHeader } from 'httpbis-digest-headers'
+import { parseSignatureInput } from './parse'
 import {
   createSignatureHeaders,
   SignatureHeaders,
@@ -24,11 +25,8 @@ const createContentHeaders = (body: string): ContentHeaders => {
   }
 }
 
-export const createHeaders = async ({
-  request,
-  privateKey,
-  keyId
-}: SignOptions): Promise<Headers> => {
+export const createHeaders = async (options: SignOptions): Promise<Headers> => {
+  const { request } = options
   const contentHeaders =
     request.body && createContentHeaders(request.body as string)
 
@@ -36,11 +34,7 @@ export const createHeaders = async ({
     request.headers = { ...request.headers, ...contentHeaders }
   }
 
-  const signatureHeaders = await createSignatureHeaders({
-    request,
-    privateKey,
-    keyId
-  })
+  const signatureHeaders = await createSignatureHeaders(options)
 
   return {
     ...contentHeaders,
@@ -48,12 +42,17 @@ export const createHeaders = async ({
   }
 }
 
-const KEY_ID_PREFIX = 'keyid="'
+/**
+ * Returns the `keyid` of every signature in a `Signature-Input` header, in order.
+ */
+export const getKeyIds = (signatureInput: string): string[] =>
+  (parseSignatureInput(signatureInput) ?? []).flatMap((input) =>
+    input.keyId ? [input.keyId] : []
+  )
 
-export const getKeyId = (signatureInput: string): string | undefined => {
-  const keyIdParam = signatureInput
-    .split(';')
-    .find((param) => param.startsWith(KEY_ID_PREFIX))
-  // Trim prefix and quotes
-  return keyIdParam?.slice(KEY_ID_PREFIX.length, -1)
-}
+/**
+ * Returns the `keyid` of the first signature in a `Signature-Input` header.
+ * A request may carry several signatures: see {@link getKeyIds}.
+ */
+export const getKeyId = (signatureInput: string): string | undefined =>
+  parseSignatureInput(signatureInput)?.[0]?.keyId

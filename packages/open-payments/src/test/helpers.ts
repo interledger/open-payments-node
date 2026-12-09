@@ -137,11 +137,15 @@ export const mockIncomingPaymentWithPaymentMethods = (
 export const mockPublicIncomingPayment = (
   overrides?: Partial<PublicIncomingPayment>
 ): PublicIncomingPayment => ({
+  id: `https://example.com/.well-known/pay/incoming-payments/${crypto.randomUUID()}`,
+  completed: false,
+  createdAt: new Date().toISOString(),
   receivedAmount: {
     assetCode: 'USD',
     assetScale: 2,
     value: '0'
   },
+  methods: [mockIlpPaymentMethod()],
   authServer: 'https://auth.wallet.example/authorize',
   ...overrides
 })

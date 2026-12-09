@@ -32,13 +32,19 @@ describe('jwk', (): void => {
       expect(() => generateJwk({ keyId: '' })).toThrow('KeyId cannot be empty')
     })
 
-    test('throws if provided key is not EdDSA-Ed25519', async (): Promise<void> => {
+    test('throws if provided key is not a supported signing key', async (): Promise<void> => {
       expect(() =>
         generateJwk({
           keyId: 'keyid',
           privateKey: generateKeyPairSync('ed448').privateKey
         })
-      ).toThrow('Key is not EdDSA-Ed25519')
+      ).toThrow('Key is not a supported signing key')
+    })
+
+    test('throws if the algorithm is not supported', async (): Promise<void> => {
+      expect(() =>
+        generateJwk({ keyId: 'keyid', algorithm: 'unknown' })
+      ).toThrow('Key is not a supported signing key')
     })
   })
 })
