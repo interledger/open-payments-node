@@ -71,6 +71,9 @@ importers:
       httpbis-digest-headers:
         specifier: ^1.0.0
         version: 1.0.0
+      structured-headers:
+        specifier: ^2.0.3
+        version: 2.0.3
     devDependencies:
       '@types/node':
         specifier: ^26.3.0

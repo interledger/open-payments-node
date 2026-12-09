@@ -129,3 +129,31 @@ const isValidSig = await validateSignature(jwk, {
   body: JSON.stringify(body)
 })
 ```
+
+### Multiple signatures
+
+Sign with several keys. The request carries one signature per key, labelled `sig1`, `sig2`, ... in order:
+
+```ts
+const headers = await createHeaders({
+  request,
+  signingKeys: [
+    { privateKey: ed25519Key, keyId: 'key-1' },
+    { privateKey: otherKey, keyId: 'key-2' }
+  ]
+})
+```
+
+Verify a request against the client's keys (for example, its wallet address key set):
+
+```ts
+const { valid, verified, reason } = await verifySignatures(request, jwks.keys, {
+  maxAgeSeconds: 300
+})
+```
+
+Every signature whose `keyid` matches a supported key must be valid. Signatures with an unknown `keyid` or an unsupported key type are ignored, and at least one signature must be valid. `verified` lists the signatures that were checked, with their algorithms, so a server can apply its own policy. `getKeyIds` returns the `keyid` of every signature in a `Signature-Input` header.
+
+### Signature algorithms
+
+Ed25519 is supported by default. Other algorithms can be added with `registerAlgorithm`, by implementing `SignatureAlgorithm`. Keys of types without a registered algorithm are ignored when verifying and rejected when signing.

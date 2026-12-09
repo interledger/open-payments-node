@@ -1,4 +1,4 @@
-export { createHeaders, getKeyId, Headers } from './utils/headers'
+export { createHeaders, getKeyId, getKeyIds, Headers } from './utils/headers'
 export { generateJwk, JWK } from './utils/jwk'
 export {
   loadKey,
@@ -6,8 +6,20 @@ export {
   loadOrGenerateKey,
   loadBase64Key
 } from './utils/key'
-export { createSignatureHeaders, type RequestLike } from './utils/signatures'
-export { validateSignatureHeaders, validateSignature } from './utils/validation'
+export {
+  createSignatureHeaders,
+  type RequestLike,
+  type RequestSigningKey,
+  type SignOptions
+} from './utils/signatures'
+export {
+  validateSignatureHeaders,
+  validateSignature,
+  verifySignatures,
+  type VerifySignaturesOptions,
+  type VerifiedSignature,
+  type SignatureVerificationResult
+} from './utils/validation'
 export {
   registerAlgorithm,
   getAlgorithm,

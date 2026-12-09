@@ -25,7 +25,8 @@
   },
   "dependencies": {
     "http-message-signatures": "^1.0.6",
-    "httpbis-digest-headers": "^1.0.0"
+    "httpbis-digest-headers": "^1.0.0",
+    "structured-headers": "^2.0.3"
   },
   "devDependencies": {
     "@types/node": "^26.3.0"
