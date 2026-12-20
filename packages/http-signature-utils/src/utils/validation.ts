@@ -1,6 +1,6 @@
 import { RequestLike } from './signatures'
 import { verifyContentDigest } from 'httpbis-digest-headers'
-import { JWK } from './jwk'
+import { PublishedJWK } from './jwk'
 import { decodeBase64 } from './internal'
 import { algorithmForKey } from './algorithms'
 import {
@@ -27,15 +27,19 @@ export function validateSignatureHeaders(request: RequestLike): boolean {
     return false
   }
 
-  return members.every(
-    (member) =>
-      signatures[member.label] !== undefined &&
-      validateSigInputComponents(member.components, request)
+  if (members.some((member) => signatures[member.label] === undefined)) {
+    return false
+  }
+
+  // A signature for another key is ignored later. Header checks pass when at
+  // least one member covers the components this request requires.
+  return members.some((member) =>
+    validateSigInputComponents(member.components, request)
   )
 }
 
 export async function validateSignature(
-  clientKey: JWK,
+  clientKey: PublishedJWK,
   request: RequestLike
 ): Promise<boolean> {
   const algorithm = algorithmForKey(clientKey)
@@ -80,7 +84,7 @@ export async function validateSignature(
 
 async function verifyMember(
   algorithm: NonNullable<ReturnType<typeof algorithmForKey>>,
-  clientKey: JWK,
+  clientKey: PublishedJWK,
   member: SignatureInputMember,
   signatureValue: string | undefined,
   request: RequestLike

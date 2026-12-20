@@ -1,13 +1,13 @@
-import { JWK } from './jwk'
+import { PublishedJWK } from './jwk'
 
 export interface SignatureAlgorithm {
   /** JWK `alg` value published for this key type. */
   jwkAlg: string
   /** RFC 9421 `alg` parameter, when a signer includes one. */
   httpAlg: string
-  matches: (key: JWK) => boolean
+  matches: (key: PublishedJWK) => boolean
   verify: (
-    key: JWK,
+    key: PublishedJWK,
     data: Uint8Array,
     signature: Uint8Array
   ) => Promise<boolean>
@@ -49,15 +49,17 @@ const ed25519: SignatureAlgorithm = {
 /** Algorithms this reader can verify. Adding one is a single registry entry. */
 export const signatureAlgorithms: SignatureAlgorithm[] = [ed25519]
 
-export function algorithmForKey(key: JWK): SignatureAlgorithm | undefined {
+export function algorithmForKey(
+  key: PublishedJWK
+): SignatureAlgorithm | undefined {
   return signatureAlgorithms.find((algorithm) => algorithm.matches(key))
 }
 
-export function isSupportedKey(key: unknown): key is JWK {
+export function isSupportedKey(key: unknown): key is PublishedJWK {
   if (!key || typeof key !== 'object') {
     return false
   }
-  const candidate = key as JWK
+  const candidate = key as PublishedJWK
   return (
     typeof candidate.kid === 'string' &&
     candidate.kid.length > 0 &&
@@ -65,13 +67,36 @@ export function isSupportedKey(key: unknown): key is JWK {
   )
 }
 
+const expectedKeyType = {
+  alg: 'EdDSA',
+  kty: 'OKP',
+  crv: 'Ed25519'
+} as const
+
 /**
- * Keeps keys this reader can verify and drops the rest.
- * A JWKS that also publishes an unknown key type stays usable.
+ * True when a published key names a type this reader does not support.
+ * A malformed key of a supported type is not an unknown type.
  */
-export function selectSupportedKeys(keys: unknown): JWK[] {
+export function isUnknownKeyType(key: unknown): boolean {
+  if (!key || typeof key !== 'object') {
+    return false
+  }
+  const candidate = key as PublishedJWK
+  return (
+    Object.keys(expectedKeyType) as Array<keyof typeof expectedKeyType>
+  ).some((field) => {
+    const value = candidate[field]
+    return typeof value === 'string' && value !== expectedKeyType[field]
+  })
+}
+
+/**
+ * Drops keys whose published type this reader does not support.
+ * Malformed keys of a supported type stay in the set so validation can reject them.
+ */
+export function selectSupportedKeys(keys: unknown): unknown[] {
   if (!Array.isArray(keys)) {
     return []
   }
-  return keys.filter(isSupportedKey)
+  return keys.filter((key) => !isUnknownKeyType(key))
 }

@@ -121,6 +121,37 @@ describe('wallet-address', (): void => {
           createWalletAddressRoutes(deps).getKeys({ url: walletAddress.id })
         ).resolves.toEqual({ keys: [supported] })
       })
+
+      test('keeps a malformed Ed25519 key so validation can reject it', async (): Promise<void> => {
+        jest.restoreAllMocks()
+        const supported = mockJwk()
+        const malformed = {
+          kid: 'broken',
+          alg: 'EdDSA',
+          kty: 'OKP',
+          crv: 'Ed25519'
+        }
+        jest.spyOn(requestors, 'get').mockResolvedValueOnce({
+          keys: [supported, malformed]
+        })
+
+        await expect(
+          createWalletAddressRoutes({ ...deps, openApi }).getKeys({
+            url: walletAddress.id
+          })
+        ).rejects.toBeDefined()
+      })
+
+      test('rejects a public key that includes private material', async (): Promise<void> => {
+        jest.restoreAllMocks()
+        jest.spyOn(requestors, 'get').mockResolvedValueOnce({
+          keys: [{ ...mockJwk(), d: 'secret' }]
+        })
+
+        await expect(
+          createWalletAddressRoutes(deps).getKeys({ url: walletAddress.id })
+        ).rejects.toThrow('Public JWK must not contain private material')
+      })
     })
 
     describe('getDIDDocument', (): void => {

@@ -4,6 +4,7 @@ import {
   SignatureHeaders,
   SignOptions
 } from './signatures'
+import { parseSignatureInput } from './signature-fields'
 
 interface ContentHeaders {
   'Content-Digest': string
@@ -48,12 +49,15 @@ export const createHeaders = async ({
   }
 }
 
-const KEY_ID_PREFIX = 'keyid="'
+/** Key ids named by each Signature-Input member, in header order. */
+export const getKeyIds = (signatureInput: string): string[] => {
+  const members = parseSignatureInput(signatureInput)
+  if (!members) {
+    return []
+  }
+  return members.map((member) => member.params.keyid)
+}
 
 export const getKeyId = (signatureInput: string): string | undefined => {
-  const keyIdParam = signatureInput
-    .split(';')
-    .find((param) => param.startsWith(KEY_ID_PREFIX))
-  // Trim prefix and quotes
-  return keyIdParam?.slice(KEY_ID_PREFIX.length, -1)
+  return getKeyIds(signatureInput)[0]
 }

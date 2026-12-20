@@ -2,14 +2,11 @@ import { createPublicKey, generateKeyPairSync, KeyObject } from 'crypto'
 
 export interface JWK {
   kid: string
-  alg: string
-  use?: string
-  kty: string
-  crv?: string
-  x?: string
-  /** Private key material. Public JWKs must not include this member. */
-  d?: string
-  [key: string]: unknown
+  alg: 'EdDSA'
+  use?: 'sig'
+  kty: 'OKP'
+  crv: 'Ed25519'
+  x: string
 }
 
 export interface Ed25519JWK extends JWK {
@@ -17,6 +14,19 @@ export interface Ed25519JWK extends JWK {
   kty: 'OKP'
   crv: 'Ed25519'
   x: string
+}
+
+/** A published JWK, including key types this reader may not verify. */
+export interface PublishedJWK {
+  kid?: string
+  alg?: string
+  use?: string
+  kty?: string
+  crv?: string
+  x?: string
+  /** Private key material. Public JWKs must not include this member. */
+  d?: string
+  [key: string]: unknown
 }
 
 export const generateJwk = ({

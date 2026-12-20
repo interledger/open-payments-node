@@ -1,4 +1,4 @@
-import { getKeyId } from './headers'
+import { getKeyId, getKeyIds } from './headers'
 
 describe('headers', (): void => {
   describe('getKeyId', (): void => {
@@ -17,6 +17,13 @@ describe('headers', (): void => {
     test('returns undefined for invalid signature input', async (): Promise<void> => {
       const sigInput = 'invalid signature input'
       expect(getKeyId(sigInput)).toBeUndefined()
+    })
+
+    test('reads the key id of each signature member', (): void => {
+      const sigInput =
+        'sig1=("@method" "@target-uri");created=1618884473;keyid="client-key", sig2=("@method" "@target-uri");created=1618884474;keyid="other-key"'
+      expect(getKeyId(sigInput)).toEqual('client-key')
+      expect(getKeyIds(sigInput)).toEqual(['client-key', 'other-key'])
     })
   })
 })

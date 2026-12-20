@@ -2,6 +2,7 @@ import { HttpMethod, ResponseValidator } from '@interledger/openapi'
 import { selectSupportedKeys } from '@interledger/http-signature-utils'
 import { RouteDeps, UnauthenticatedResourceRequestArgs } from '.'
 import { JWK, JWKS, WalletAddress, DIDDocument, getWAPath } from '../types'
+import { OpenPaymentsClientError } from './error'
 import { get } from './requests'
 
 export interface WalletAddressRoutes {
@@ -47,6 +48,21 @@ export const createWalletAddressRoutes = (
       const keys = Array.isArray(jwks?.keys)
         ? (selectSupportedKeys(jwks.keys) as JWK[])
         : jwks?.keys
+      if (
+        Array.isArray(keys) &&
+        keys.some(
+          (key) =>
+            key !== null &&
+            typeof key === 'object' &&
+            'd' in key &&
+            (key as { d?: unknown }).d !== undefined
+        )
+      ) {
+        throw new OpenPaymentsClientError(
+          'Public JWK must not contain private material',
+          { description: 'Public JWK must not contain private material' }
+        )
+      }
       const filtered = { ...jwks, keys }
 
       if (typeof getWalletAddressKeysValidator === 'function') {
