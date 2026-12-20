@@ -1,5 +1,11 @@
 export { createHeaders, getKeyId, Headers } from './utils/headers'
-export { generateJwk, JWK } from './utils/jwk'
+export { generateJwk, JWK, Ed25519JWK } from './utils/jwk'
+export {
+  algorithmForKey,
+  isSupportedKey,
+  selectSupportedKeys,
+  signatureAlgorithms
+} from './utils/algorithms'
 export {
   loadKey,
   generateKey,

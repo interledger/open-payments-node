@@ -1,6 +1,7 @@
 import { HttpMethod, ResponseValidator } from '@interledger/openapi'
+import { selectSupportedKeys } from '@interledger/http-signature-utils'
 import { RouteDeps, UnauthenticatedResourceRequestArgs } from '.'
-import { JWKS, WalletAddress, DIDDocument, getWAPath } from '../types'
+import { JWK, JWKS, WalletAddress, DIDDocument, getWAPath } from '../types'
 import { get } from './requests'
 
 export interface WalletAddressRoutes {
@@ -39,14 +40,24 @@ export const createWalletAddressRoutes = (
   return {
     get: (args: UnauthenticatedResourceRequestArgs) =>
       get(baseDeps, args, getWalletAddressValidator),
-    getKeys: (args: UnauthenticatedResourceRequestArgs) =>
-      get(
-        baseDeps,
-        {
-          url: `${args.url}/jwks.json`
-        },
-        getWalletAddressKeysValidator
-      ),
+    getKeys: async (args: UnauthenticatedResourceRequestArgs) => {
+      const jwks = await get<JWKS>(baseDeps, {
+        url: `${args.url}/jwks.json`
+      })
+      const keys = Array.isArray(jwks?.keys)
+        ? (selectSupportedKeys(jwks.keys) as JWK[])
+        : jwks?.keys
+      const filtered = { ...jwks, keys }
+
+      if (typeof getWalletAddressKeysValidator === 'function') {
+        getWalletAddressKeysValidator({
+          status: 200,
+          body: filtered
+        })
+      }
+
+      return filtered
+    },
     getDIDDocument: (args: UnauthenticatedResourceRequestArgs) =>
       get(
         baseDeps,

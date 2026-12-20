@@ -4,6 +4,7 @@ import { RequestLike } from './signatures'
 import { JWK } from './jwk'
 import { TestKeys, generateTestKeys } from '../test-utils/keys'
 import { createContentDigestHeader } from 'httpbis-digest-headers'
+import { selectSupportedKeys } from './algorithms'
 
 describe('Signature Verification', (): void => {
   let testKeys: TestKeys
@@ -122,4 +123,96 @@ describe('Signature Verification', (): void => {
       expect(validateSignatureHeaders(request)).toBe(false)
     }
   )
+
+  test('validates a signature that is not labelled sig1', async (): Promise<void> => {
+    const request = await signedRequest(testKeys)
+    request.headers['signature-input'] = (
+      request.headers['signature-input'] as string
+    ).replace(/^sig1=/, 'sigb=')
+    request.headers['signature'] = (
+      request.headers['signature'] as string
+    ).replace(/^sig1=/, 'sigb=')
+
+    expect(validateSignatureHeaders(request)).toEqual(true)
+    await expect(
+      validateSignature(testKeys.publicKey, request)
+    ).resolves.toEqual(true)
+  })
+
+  test('accepts a request when this key signed one of several signatures', async (): Promise<void> => {
+    const request = await signedRequest(testKeys)
+    const other = generateTestKeys()
+    const otherRequest = await signedRequest(other)
+    request.headers['signature-input'] =
+      `${request.headers['signature-input']}, ${(
+        otherRequest.headers['signature-input'] as string
+      ).replace(/^sig1=/, 'sig2=')}`
+    request.headers['signature'] = `${request.headers['signature']}, ${(
+      otherRequest.headers['signature'] as string
+    ).replace(/^sig1=/, 'sig2=')}`
+
+    await expect(
+      validateSignature(testKeys.publicKey, request)
+    ).resolves.toEqual(true)
+  })
+
+  test('rejects a signature whose alg does not match the key', async (): Promise<void> => {
+    const request = await signedRequest(testKeys)
+    request.headers['signature-input'] =
+      `${request.headers['signature-input']};alg="rsa-pss-sha512"`
+
+    await expect(
+      validateSignature(testKeys.publicKey, request)
+    ).resolves.toEqual(false)
+  })
+
+  test('rejects an unsupported key type', async (): Promise<void> => {
+    const request = await signedRequest(testKeys)
+    const unsupported: JWK = {
+      kid: testKeys.publicKey.kid,
+      alg: 'RS256',
+      kty: 'RSA',
+      n: 'abc',
+      e: 'AQAB'
+    }
+
+    await expect(validateSignature(unsupported, request)).resolves.toEqual(
+      false
+    )
+  })
+
+  test('keeps supported keys and drops unknown key types from a JWKS', (): void => {
+    const supported = testKeys.publicKey
+    expect(
+      selectSupportedKeys([
+        supported,
+        { kid: 'other', alg: 'RS256', kty: 'RSA', n: 'abc', e: 'AQAB' },
+        {
+          kid: 'private',
+          alg: 'EdDSA',
+          kty: 'OKP',
+          crv: 'Ed25519',
+          x: 'abc',
+          d: 'secret'
+        }
+      ])
+    ).toEqual([supported])
+  })
 })
+
+async function signedRequest(testKeys: TestKeys): Promise<RequestLike> {
+  const request: RequestLike = {
+    headers: {},
+    method: 'GET',
+    url: 'http://example.com/test'
+  }
+  const contentAndSigHeaders = await createHeaders({
+    request,
+    privateKey: testKeys.privateKey,
+    keyId: testKeys.publicKey.kid
+  })
+  request.headers = Object.fromEntries(
+    Object.entries(contentAndSigHeaders).map(([k, v]) => [k.toLowerCase(), v])
+  )
+  return request
+}

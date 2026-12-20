@@ -2,8 +2,18 @@ import { createPublicKey, generateKeyPairSync, KeyObject } from 'crypto'
 
 export interface JWK {
   kid: string
+  alg: string
+  use?: string
+  kty: string
+  crv?: string
+  x?: string
+  /** Private key material. Public JWKs must not include this member. */
+  d?: string
+  [key: string]: unknown
+}
+
+export interface Ed25519JWK extends JWK {
   alg: 'EdDSA'
-  use?: 'sig'
   kty: 'OKP'
   crv: 'Ed25519'
   x: string
@@ -15,7 +25,7 @@ export const generateJwk = ({
 }: {
   privateKey?: KeyObject
   keyId: string
-}): JWK => {
+}): Ed25519JWK => {
   if (!keyId.trim()) {
     throw new Error('KeyId cannot be empty')
   }

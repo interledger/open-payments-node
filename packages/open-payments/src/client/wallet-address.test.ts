@@ -72,30 +72,55 @@ describe('wallet-address', (): void => {
       `(
         'calls get method $description',
         async ({ validateResponses }): Promise<void> => {
+          const responseValidator = jest.fn()
           const mockResponseValidator = ({ path, method }) =>
             path === '/jwks.json' && method === HttpMethod.GET
+              ? responseValidator
+              : undefined
 
           jest
             .spyOn(openApi, 'createResponseValidator')
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             .mockImplementation(mockResponseValidator as any)
 
-          const getSpy = jest
-            .spyOn(requestors, 'get')
-            .mockResolvedValueOnce([mockJwk()])
+          const supported = mockJwk()
+          const getSpy = jest.spyOn(requestors, 'get').mockResolvedValueOnce({
+            keys: [
+              supported,
+              { kid: 'rsa-key', alg: 'RS256', kty: 'RSA', n: 'abc', e: 'AQAB' }
+            ]
+          })
 
           await createWalletAddressRoutes({
             ...deps,
             openApi: validateResponses ? openApi : undefined
           }).getKeys({ url: walletAddress.id })
 
-          expect(getSpy).toHaveBeenCalledWith(
-            deps,
-            { url: `${walletAddress.id}/jwks.json` },
-            validateResponses ? true : undefined
-          )
+          expect(getSpy).toHaveBeenCalledWith(deps, {
+            url: `${walletAddress.id}/jwks.json`
+          })
+          if (validateResponses) {
+            expect(responseValidator).toHaveBeenCalledWith({
+              status: 200,
+              body: { keys: [supported] }
+            })
+          }
         }
       )
+
+      test('drops keys whose type this client cannot verify', async (): Promise<void> => {
+        const supported = mockJwk()
+        jest.spyOn(requestors, 'get').mockResolvedValueOnce({
+          keys: [
+            supported,
+            { kid: 'rsa-key', alg: 'RS256', kty: 'RSA', n: 'abc', e: 'AQAB' }
+          ]
+        })
+
+        await expect(
+          createWalletAddressRoutes(deps).getKeys({ url: walletAddress.id })
+        ).resolves.toEqual({ keys: [supported] })
+      })
     })
 
     describe('getDIDDocument', (): void => {
