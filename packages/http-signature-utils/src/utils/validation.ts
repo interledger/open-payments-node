@@ -27,7 +27,13 @@ export function validateSignatureHeaders(request: RequestLike): boolean {
     return false
   }
 
-  if (members.some((member) => signatures[member.label] === undefined)) {
+  if (
+    members.some(
+      (member) =>
+        !member.params.created ||
+        !Object.prototype.hasOwnProperty.call(signatures, member.label)
+    )
+  ) {
     return false
   }
 
@@ -89,7 +95,7 @@ async function verifyMember(
   signatureValue: string | undefined,
   request: RequestLike
 ): Promise<boolean> {
-  if (!signatureValue) {
+  if (!signatureValue || !member.params.created) {
     return false
   }
   if (

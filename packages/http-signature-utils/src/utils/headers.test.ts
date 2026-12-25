@@ -25,5 +25,41 @@ describe('headers', (): void => {
       expect(getKeyId(sigInput)).toEqual('client-key')
       expect(getKeyIds(sigInput)).toEqual(['client-key', 'other-key'])
     })
+
+    test('extracts a key id when created is absent', (): void => {
+      expect(
+        getKeyId('sig1=("@method" "@target-uri");keyid="client-key"')
+      ).toEqual('client-key')
+    })
+
+    test('decodes an escaped quote in a key id', (): void => {
+      expect(
+        getKeyId(
+          'sig1=("@method" "@target-uri");created=1;keyid="client\\"key"'
+        )
+      ).toEqual('client"key')
+    })
+
+    test('reads a key id that ends with a backslash', (): void => {
+      expect(
+        getKeyId('sig1=("@method" "@target-uri");created=1;keyid="client\\\\"')
+      ).toEqual('client\\')
+    })
+
+    test('keeps a semicolon inside a quoted parameter', (): void => {
+      expect(
+        getKeyId(
+          'sig1=("@method" "@target-uri");created=1;keyid="client-key";nonce="a;b"'
+        )
+      ).toEqual('client-key')
+    })
+
+    test('reads a signature labelled constructor', (): void => {
+      expect(
+        getKeyId(
+          'constructor=("@method" "@target-uri");created=1;keyid="client-key"'
+        )
+      ).toEqual('client-key')
+    })
   })
 })

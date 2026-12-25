@@ -22,17 +22,29 @@ const ed25519: SignatureAlgorithm = {
     key.alg === 'EdDSA' &&
     typeof key.x === 'string' &&
     key.x.length > 0 &&
-    key.d === undefined,
+    key.d === undefined &&
+    (key.use === undefined || key.use === 'sig') &&
+    (key.key_ops === undefined ||
+      (Array.isArray(key.key_ops) && key.key_ops.includes('verify'))),
   verify: async (key, data, signature) => {
+    const jwk = {
+      kty: key.kty as string,
+      crv: key.crv as string,
+      x: key.x as string,
+      alg: key.alg as string,
+      ext: true,
+      ...(typeof key.use === 'string' ? { use: key.use } : {}),
+      ...(Array.isArray(key.key_ops)
+        ? {
+            key_ops: key.key_ops.filter(
+              (operation): operation is string => typeof operation === 'string'
+            )
+          }
+        : {})
+    }
     const publicKey = await crypto.subtle.importKey(
       'jwk',
-      {
-        kty: key.kty,
-        crv: key.crv,
-        x: key.x,
-        alg: key.alg,
-        ext: true
-      },
+      jwk,
       { name: 'Ed25519' },
       false,
       ['verify']

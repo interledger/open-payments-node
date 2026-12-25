@@ -41,39 +41,37 @@ export const createWalletAddressRoutes = (
   return {
     get: (args: UnauthenticatedResourceRequestArgs) =>
       get(baseDeps, args, getWalletAddressValidator),
-    getKeys: async (args: UnauthenticatedResourceRequestArgs) => {
-      const jwks = await get<JWKS>(baseDeps, {
-        url: `${args.url}/jwks.json`
-      })
-      const keys = Array.isArray(jwks?.keys)
-        ? (selectSupportedKeys(jwks.keys) as JWK[])
-        : jwks?.keys
-      if (
-        Array.isArray(keys) &&
-        keys.some(
-          (key) =>
-            key !== null &&
-            typeof key === 'object' &&
-            'd' in key &&
-            (key as { d?: unknown }).d !== undefined
-        )
-      ) {
-        throw new OpenPaymentsClientError(
-          'Public JWK must not contain private material',
-          { description: 'Public JWK must not contain private material' }
-        )
-      }
-      const filtered = { ...jwks, keys }
-
-      if (typeof getWalletAddressKeysValidator === 'function') {
-        getWalletAddressKeysValidator({
-          status: 200,
-          body: filtered
-        })
-      }
-
-      return filtered
-    },
+    getKeys: (args: UnauthenticatedResourceRequestArgs) =>
+      get<JWKS>(
+        baseDeps,
+        {
+          url: `${args.url}/jwks.json`
+        },
+        getWalletAddressKeysValidator,
+        (jwks) => {
+          const received = jwks?.keys
+          // Inspect the received set before dropping keys this reader cannot use.
+          if (
+            Array.isArray(received) &&
+            received.some(
+              (key) =>
+                key !== null &&
+                typeof key === 'object' &&
+                'd' in key &&
+                (key as { d?: unknown }).d !== undefined
+            )
+          ) {
+            throw new OpenPaymentsClientError(
+              'Public JWK must not contain private material',
+              { description: 'Public JWK must not contain private material' }
+            )
+          }
+          const keys = Array.isArray(received)
+            ? (selectSupportedKeys(received) as JWK[])
+            : received
+          return { ...jwks, keys }
+        }
+      ),
     getDIDDocument: (args: UnauthenticatedResourceRequestArgs) =>
       get(
         baseDeps,

@@ -84,38 +84,69 @@ describe('wallet-address', (): void => {
             .mockImplementation(mockResponseValidator as any)
 
           const supported = mockJwk()
-          const getSpy = jest.spyOn(requestors, 'get').mockResolvedValueOnce({
-            keys: [
-              supported,
-              { kid: 'rsa-key', alg: 'RS256', kty: 'RSA', n: 'abc', e: 'AQAB' }
-            ]
-          })
+          const getSpy = jest
+            .spyOn(requestors, 'get')
+            .mockImplementation(async (_deps, _args, validator, transform) => {
+              const body = {
+                keys: [
+                  supported,
+                  {
+                    kid: 'rsa-key',
+                    alg: 'RS256',
+                    kty: 'RSA',
+                    n: 'abc',
+                    e: 'AQAB'
+                  }
+                ]
+              }
+              const filtered = transform ? transform(body) : body
+              if (validator) {
+                validator({ status: 201, body: filtered })
+              }
+              return filtered
+            })
 
           await createWalletAddressRoutes({
             ...deps,
             openApi: validateResponses ? openApi : undefined
           }).getKeys({ url: walletAddress.id })
 
-          expect(getSpy).toHaveBeenCalledWith(deps, {
-            url: `${walletAddress.id}/jwks.json`
-          })
+          expect(getSpy).toHaveBeenCalledWith(
+            deps,
+            {
+              url: `${walletAddress.id}/jwks.json`
+            },
+            validateResponses ? responseValidator : undefined,
+            expect.any(Function)
+          )
           if (validateResponses) {
             expect(responseValidator).toHaveBeenCalledWith({
-              status: 200,
+              status: 201,
               body: { keys: [supported] }
             })
           }
         }
       )
 
+      const mockKeysResponse = (keys: unknown[]): void => {
+        jest
+          .spyOn(requestors, 'get')
+          .mockImplementation(async (_deps, _args, validator, transform) => {
+            const body = { keys }
+            const filtered = transform ? transform(body) : body
+            if (validator) {
+              validator({ status: 200, body: filtered })
+            }
+            return filtered
+          })
+      }
+
       test('drops keys whose type this client cannot verify', async (): Promise<void> => {
         const supported = mockJwk()
-        jest.spyOn(requestors, 'get').mockResolvedValueOnce({
-          keys: [
-            supported,
-            { kid: 'rsa-key', alg: 'RS256', kty: 'RSA', n: 'abc', e: 'AQAB' }
-          ]
-        })
+        mockKeysResponse([
+          supported,
+          { kid: 'rsa-key', alg: 'RS256', kty: 'RSA', n: 'abc', e: 'AQAB' }
+        ])
 
         await expect(
           createWalletAddressRoutes(deps).getKeys({ url: walletAddress.id })
@@ -131,22 +162,50 @@ describe('wallet-address', (): void => {
           kty: 'OKP',
           crv: 'Ed25519'
         }
-        jest.spyOn(requestors, 'get').mockResolvedValueOnce({
-          keys: [supported, malformed]
-        })
+        const httpClient = {
+          get: jest.fn().mockResolvedValue({
+            status: 200,
+            json: async () => ({ keys: [supported, malformed] })
+          })
+        }
 
         await expect(
-          createWalletAddressRoutes({ ...deps, openApi }).getKeys({
+          createWalletAddressRoutes({
+            ...deps,
+            // The shared GET handler wraps validator failures.
+            httpClient: httpClient as unknown as BaseDeps['httpClient'],
+            openApi
+          }).getKeys({
             url: walletAddress.id
           })
-        ).rejects.toBeDefined()
+        ).rejects.toMatchObject({
+          name: 'OpenPaymentsClientError',
+          description: 'Could not validate OpenAPI response'
+        })
       })
 
       test('rejects a public key that includes private material', async (): Promise<void> => {
         jest.restoreAllMocks()
-        jest.spyOn(requestors, 'get').mockResolvedValueOnce({
-          keys: [{ ...mockJwk(), d: 'secret' }]
-        })
+        mockKeysResponse([{ ...mockJwk(), d: 'secret' }])
+
+        await expect(
+          createWalletAddressRoutes(deps).getKeys({ url: walletAddress.id })
+        ).rejects.toThrow('Public JWK must not contain private material')
+      })
+
+      test('rejects private material on a key this client would skip', async (): Promise<void> => {
+        jest.restoreAllMocks()
+        mockKeysResponse([
+          mockJwk(),
+          {
+            kid: 'rsa-key',
+            alg: 'RS256',
+            kty: 'RSA',
+            n: 'abc',
+            e: 'AQAB',
+            d: 'secret'
+          }
+        ])
 
         await expect(
           createWalletAddressRoutes(deps).getKeys({ url: walletAddress.id })

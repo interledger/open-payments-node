@@ -27,7 +27,8 @@ interface DeleteArgs {
 export const get = async <T>(
   deps: BaseDeps,
   args: GetArgs,
-  openApiResponseValidator?: ResponseValidator<T>
+  openApiResponseValidator?: ResponseValidator<T>,
+  transformResponse?: (body: T) => T
 ): Promise<T> => {
   const { httpClient } = deps
   const { accessToken } = args
@@ -45,15 +46,18 @@ export const get = async <T>(
     })
 
     const responseBody = await response.json<T>()
+    const body = transformResponse
+      ? transformResponse(responseBody)
+      : responseBody
 
     if (openApiResponseValidator) {
       openApiResponseValidator({
         status: response.status,
-        body: responseBody
+        body
       })
     }
 
-    return responseBody
+    return body
   } catch (error) {
     return handleError(deps, { url, error, requestType: 'GET' })
   }
@@ -191,6 +195,8 @@ export const handleError = async (
       typeof responseBody === 'object' ? responseBody.error?.code : undefined
     errorDetails =
       typeof responseBody === 'object' ? responseBody.error?.details : undefined
+  } else if (error instanceof OpenPaymentsClientError) {
+    throw error
   } else if (isValidationError(error)) {
     errorDescription = 'Could not validate OpenAPI response'
     validationErrors = error.errors.map((e) => e.message)

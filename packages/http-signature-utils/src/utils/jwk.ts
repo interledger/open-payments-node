@@ -1,6 +1,6 @@
 import { createPublicKey, generateKeyPairSync, KeyObject } from 'crypto'
 
-export interface JWK {
+export interface JWK extends PublishedJWK {
   kid: string
   alg: 'EdDSA'
   use?: 'sig'

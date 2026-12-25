@@ -6,6 +6,63 @@ export interface SignatureInputMember {
   serializedParams: string
 }
 
+const quoteIsEscaped = (value: string, index: number): boolean => {
+  let backslashes = 0
+  for (let i = index - 1; i >= 0 && value[i] === '\\'; i--) {
+    backslashes++
+  }
+  return backslashes % 2 === 1
+}
+
+const decodeQuoted = (value: string): string | null => {
+  if (!(value.startsWith('"') && value.endsWith('"') && value.length >= 2)) {
+    return value
+  }
+  const inner = value.slice(1, -1)
+  let decoded = ''
+  for (let i = 0; i < inner.length; i++) {
+    if (inner[i] === '\\') {
+      if (i + 1 >= inner.length) {
+        return null
+      }
+      decoded += inner[i + 1]
+      i++
+      continue
+    }
+    if (inner[i] === '"') {
+      return null
+    }
+    decoded += inner[i]
+  }
+  return decoded
+}
+
+const splitOutsideQuotes = (
+  value: string,
+  delimiter: string
+): string[] | null => {
+  const parts: string[] = []
+  let current = ''
+  let inQuotes = false
+  for (let i = 0; i < value.length; i++) {
+    const char = value[i]
+    if (char === '"' && !quoteIsEscaped(value, i)) {
+      inQuotes = !inQuotes
+    }
+    if (char === delimiter && !inQuotes) {
+      parts.push(current)
+      current = ''
+      continue
+    }
+    current += char
+  }
+  if (inQuotes) {
+    return null
+  }
+  parts.push(current)
+  return parts
+}
+
 const splitDictionaryMembers = (header: string): string[] | null => {
   const members: string[] = []
   let current = ''
@@ -14,7 +71,7 @@ const splitDictionaryMembers = (header: string): string[] | null => {
 
   for (let i = 0; i < header.length; i++) {
     const char = header[i]
-    if (char === '"' && header[i - 1] !== '\\') {
+    if (char === '"' && !quoteIsEscaped(header, i)) {
       inQuotes = !inQuotes
     } else if (!inQuotes && char === '(') {
       depth++
@@ -60,13 +117,17 @@ const parseParams = (
     return null
   }
 
-  const params: Record<string, string> = {}
+  const params: Record<string, string> = Object.create(null)
   const rest = serialized.slice(close + 1)
   if (rest && !rest.startsWith(';')) {
     return null
   }
 
-  for (const part of rest.split(';').slice(1)) {
+  const parts = rest ? splitOutsideQuotes(rest, ';') : ['']
+  if (!parts) {
+    return null
+  }
+  for (const part of parts.slice(1)) {
     if (!part) {
       return null
     }
@@ -75,11 +136,13 @@ const parseParams = (
       return null
     }
     const name = part.slice(0, eq)
-    let value = part.slice(eq + 1)
-    if (value.startsWith('"') && value.endsWith('"') && value.length >= 2) {
-      value = value.slice(1, -1)
-    }
-    if (!name || value.length === 0 || params[name] !== undefined) {
+    const value = decodeQuoted(part.slice(eq + 1))
+    if (
+      !name ||
+      value === null ||
+      value.length === 0 ||
+      Object.prototype.hasOwnProperty.call(params, name)
+    ) {
       return null
     }
     params[name] = value
@@ -110,7 +173,7 @@ export function parseSignatureInput(
       return null
     }
     const value = parseParams(serializedParams)
-    if (!value || !value.params.keyid || !value.params.created) {
+    if (!value || !value.params.keyid) {
       return null
     }
     labels.add(label)
@@ -133,7 +196,7 @@ export function parseSignatureHeader(
     return null
   }
 
-  const signatures: Record<string, string> = {}
+  const signatures: Record<string, string> = Object.create(null)
   for (const member of members) {
     const eq = member.indexOf('=')
     if (eq <= 0) {
@@ -142,7 +205,7 @@ export function parseSignatureHeader(
     const label = member.slice(0, eq)
     const value = member.slice(eq + 1)
     if (
-      signatures[label] !== undefined ||
+      Object.prototype.hasOwnProperty.call(signatures, label) ||
       !value.startsWith(':') ||
       !value.endsWith(':') ||
       value.length < 3
