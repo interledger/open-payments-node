@@ -1,7 +1,13 @@
 import { RequestLike } from './signatures'
 import { verifyContentDigest } from 'httpbis-digest-headers'
-import { JWK } from './jwk'
+import { PublishedJWK } from './jwk'
 import { decodeBase64 } from './internal'
+import { algorithmForKey } from './algorithms'
+import {
+  parseSignatureHeader,
+  parseSignatureInput,
+  SignatureInputMember
+} from './signature-fields'
 
 export function validateSignatureHeaders(request: RequestLike): boolean {
   const sig = request.headers['signature']
@@ -15,77 +21,130 @@ export function validateSignatureHeaders(request: RequestLike): boolean {
   )
     return false
 
-  const sigInputComponents = getSigInputComponents(sigInput)
+  const members = parseSignatureInput(sigInput)
+  const signatures = parseSignatureHeader(sig)
+  if (!members || !signatures) {
+    return false
+  }
 
-  return (
-    !!sigInputComponents &&
-    validateSigInputComponents(sigInputComponents, request)
+  if (
+    members.some(
+      (member) =>
+        !member.params.created ||
+        !Object.prototype.hasOwnProperty.call(signatures, member.label)
+    )
+  ) {
+    return false
+  }
+
+  // A signature for another key is ignored later. Header checks pass when at
+  // least one member covers the components this request requires.
+  return members.some((member) =>
+    validateSigInputComponents(member.components, request)
   )
 }
 
 export async function validateSignature(
-  clientKey: JWK,
+  clientKey: PublishedJWK,
   request: RequestLike
 ): Promise<boolean> {
-  const sig = request.headers['signature'] as string
-  const sigInput = request.headers['signature-input'] as string
-  const challenge = sigInputToChallenge(sigInput, request)
+  const algorithm = algorithmForKey(clientKey)
+  if (!algorithm || typeof clientKey.kid !== 'string') {
+    return false
+  }
+
+  const sig = request.headers['signature']
+  const sigInput = request.headers['signature-input']
+  if (typeof sig !== 'string' || typeof sigInput !== 'string') {
+    return false
+  }
+
+  const members = parseSignatureInput(sigInput)
+  const signatures = parseSignatureHeader(sig)
+  if (!members || !signatures) {
+    return false
+  }
+
+  const relevant = members.filter(
+    (member) => member.params.keyid === clientKey.kid
+  )
+  if (relevant.length === 0) {
+    return false
+  }
+
+  for (const member of relevant) {
+    const verified = await verifyMember(
+      algorithm,
+      clientKey,
+      member,
+      signatures[member.label],
+      request
+    )
+    if (!verified) {
+      return false
+    }
+  }
+
+  return true
+}
+
+async function verifyMember(
+  algorithm: NonNullable<ReturnType<typeof algorithmForKey>>,
+  clientKey: PublishedJWK,
+  member: SignatureInputMember,
+  signatureValue: string | undefined,
+  request: RequestLike
+): Promise<boolean> {
+  if (!signatureValue || !member.params.created) {
+    return false
+  }
+  if (
+    member.params.alg !== undefined &&
+    member.params.alg !== algorithm.httpAlg
+  ) {
+    return false
+  }
+  if (!validateSigInputComponents(member.components, request)) {
+    return false
+  }
+
+  const challenge = signatureBase(member, request)
   if (!challenge) {
     return false
   }
 
-  const publicKey = await crypto.subtle.importKey(
-    'jwk',
-    clientKey,
-    { name: 'Ed25519' },
-    false,
-    ['verify']
-  )
-  const data = new TextEncoder().encode(challenge)
-  // signature is wrapped as `sig1=:<base64>:` per RFC 9421
-  const signature = decodeBase64(sig.replace(/^sig1=:|:$/g, ''))
-  return crypto.subtle.verify({ name: 'Ed25519' }, publicKey, signature, data)
+  try {
+    return await algorithm.verify(
+      clientKey,
+      new TextEncoder().encode(challenge),
+      decodeBase64(signatureValue)
+    )
+  } catch {
+    return false
+  }
 }
 
-function sigInputToChallenge(
-  sigInput: string,
+function signatureBase(
+  member: SignatureInputMember,
   request: RequestLike
 ): string | null {
-  const sigInputComponents = getSigInputComponents(sigInput)
-
-  if (
-    !sigInputComponents ||
-    !validateSigInputComponents(sigInputComponents, request)
-  )
-    return null
-
-  // https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-message-signatures-09#section-2.3
   let signatureBase = ''
-  for (const component of sigInputComponents) {
+  for (const component of member.components) {
     if (component === '@method') {
       signatureBase += `"@method": ${request.method}\n`
     } else if (component === '@target-uri') {
       signatureBase += `"@target-uri": ${request.url}\n`
     } else {
-      signatureBase += `"${component}": ${request.headers[component]}\n`
+      const value = request.headers[component]
+      if (typeof value !== 'string') {
+        return null
+      }
+      signatureBase += `"${component}": ${value}\n`
     }
   }
 
-  signatureBase += `"@signature-params": ${(
-    request.headers['signature-input'] as string
-  )?.replace('sig1=', '')}`
+  signatureBase += `"@signature-params": ${member.serializedParams}`
   return signatureBase
-}
-
-function getSigInputComponents(sigInput: string): string[] | null {
-  // https://datatracker.ietf.org/doc/html/rfc8941#section-4.1.1.1
-  const messageComponents = sigInput
-    .split('sig1=')[1]
-    ?.split(';')[0]
-    ?.split(' ')
-  return messageComponents
-    ? messageComponents.map((component) => component.replace(/[()"]/g, ''))
-    : null
 }
 
 function validateSigInputComponents(
