@@ -9,6 +9,8 @@ This library provides tools for working with [HTTP Message Signatures](https://d
 
 HTTP Message Signatures are used for protecting the integrity of [Open Payments](https://openpayments.dev/introduction/http-signatures/) API requests.
 
+Verification selects the algorithm from the published key. If `Signature-Input` includes `alg`, it must match that key. A request may carry more than one signature: a signature for another key is ignored, and the request is accepted only when a signature this key can check is valid. `selectSupportedKeys` keeps JWKS keys this library can verify and drops keys of an unsupported type. A malformed Ed25519 key is kept so validation can reject it. Signing still uses Ed25519.
+
 ## Installation
 
 You can install the package using:
